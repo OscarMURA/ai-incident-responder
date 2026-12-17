@@ -159,10 +159,35 @@ instalado en la VM (Settings → Actions → Runners). Así no hay que abrir SSH
 Úsalo solo con el repositorio privado: en uno público, un tercero podría intentar ejecutar
 código en el runner.
 
+## En una VM que ya tiene otros servicios
+
+Si el cupo gratuito ya lo ocupa una VM con otras cosas, no hace falta Terraform ni instalar
+Kubernetes: k3s corre en un contenedor, con tope de memoria y CPU y puertos solo en
+`127.0.0.1`. Requiere Docker en la VM, `sudo` sin contraseña y unos 3 GB libres. Las imágenes
+se construyen en tu equipo (ARM64).
+
+En `.env` define `VM_HOST` y `SSH_KEY`, y luego:
+
+```bash
+scripts/local-up.sh shared
+```
+
+```bash
+scripts/tunnel.sh shared
+```
+
+Los demás scripts aceptan el mismo destino: `break.sh shared`, `status.sh shared`,
+`demo-test.sh shared 2`. El túnel usa los puertos locales de siempre, así que detén antes el
+clúster local. El contenedor es privilegiado: úsalo solo en una VM tuya.
+
 ## Destruir
 
 ```bash
 scripts/destroy.sh local
+```
+
+```bash
+scripts/destroy.sh shared
 ```
 
 ```bash
