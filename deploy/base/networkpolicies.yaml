@@ -1,0 +1,21 @@
+# Solo n8n habla con el agente y solo Alertmanager habla con n8n.
+# kubectl port-forward (túnel del operador) sigue funcionando.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agent-ingress, namespace: ops}
+spec:
+  podSelector: {matchLabels: {app: agent}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: n8n}}}]
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: n8n-ingress, namespace: ops}
+spec:
+  podSelector: {matchLabels: {app: n8n}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: alertmanager}}}]
+      ports: [{port: 5678}]

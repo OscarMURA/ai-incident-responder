@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: demo-api, namespace: demo}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: demo-api}}
+  template:
+    metadata: {labels: {app: demo-api}}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: demo-api
+          image: demo-api:local
+          imagePullPolicy: Never
+          ports: [{containerPort: 8000}]
+          env: [{name: CHAOS_ENABLED, value: "1"}]
+          # Sin livenessProbe a propósito: Kubernetes reiniciaría el pod solo y
+          # no habría incidente que diagnosticar ni aprobar.
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {memory: 128Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: demo-api, namespace: demo}
+spec:
+  selector: {app: demo-api}
+  ports: [{port: 8000}]

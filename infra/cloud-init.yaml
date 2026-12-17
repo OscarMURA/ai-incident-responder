@@ -1,0 +1,21 @@
+#cloud-config
+package_update: true
+packages:
+  - docker.io
+  - curl
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-hardening.conf
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+runcmd:
+  - systemctl restart ssh
+  - usermod -aG docker ubuntu
+  # La imagen de Oracle trae iptables que rechaza casi todo: hay que permitir las redes de pods y servicios.
+  - iptables -I INPUT 1 -s 10.42.0.0/16 -j ACCEPT
+  - iptables -I INPUT 1 -s 10.43.0.0/16 -j ACCEPT
+  - iptables -I FORWARD 1 -s 10.42.0.0/16 -j ACCEPT
+  - iptables -I FORWARD 1 -d 10.42.0.0/16 -j ACCEPT
+  - netfilter-persistent save
+  - curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="v1.37.4+k3s1" sh -s - server --disable traefik --write-kubeconfig-mode 600

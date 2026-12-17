@@ -1,0 +1,35 @@
+# Funciones comunes. Destino: local (k3s en Docker), ssh (VM) o vm (dentro de la VM).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [ -f "$ROOT/.env" ]; then set -a; . "$ROOT/.env"; set +a; fi
+TARGET="${1:-${TARGET:-local}}"
+CLUSTER_NAME="${CLUSTER_NAME:-k3s-incident}"
+
+vm_ssh() {
+  : "${VM_HOST:?Define VM_HOST en .env (salida public_ip de Terraform)}"
+  local key="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
+  ssh -i "${key/#\~/$HOME}" -o ServerAliveInterval=30 "ubuntu@$VM_HOST" "$@"
+}
+
+k() {
+  case "$TARGET" in
+    local) docker exec -i "$CLUSTER_NAME" kubectl "$@" ;;
+    vm) sudo k3s kubectl "$@" ;;
+    ssh) vm_ssh "sudo k3s kubectl $(printf '%q ' "$@")" ;;
+    *) echo "destino desconocido: $TARGET (local|ssh|vm)" >&2; return 1 ;;
+  esac
+}
+
+import_image() {
+  case "$TARGET" in
+    local) docker save "$1" | docker exec -i "$CLUSTER_NAME" ctr -n k8s.io images import - ;;
+    vm) docker save "$1" | sudo k3s ctr images import - ;;
+    ssh) docker save "$1" | vm_ssh "sudo k3s ctr images import -" ;;
+  esac
+}
+
+# Consulta la API del agente desde su propio pod (el token no sale del clúster).
+agent_get() {
+  k exec -n ops deploy/agent -- python -c \
+    "import os,sys,urllib.request as u; print(u.urlopen(u.Request('http://127.0.0.1:8080'+sys.argv[1], headers={'Authorization':'Bearer '+os.environ['AGENT_TOKEN']})).read().decode())" "$1"
+}

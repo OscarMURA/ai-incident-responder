@@ -1,0 +1,23 @@
+# Despliegue manual. SSH solo está abierto a la IP del operador, así que GitHub no entra
+# a la VM: un runner self-hosted instalado en ella hace el trabajo (solo conexiones salientes).
+name: deploy
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, incident-vm]
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/deploy.sh vm
+        env:
+          LLM_MODE: ${{ vars.LLM_MODE || 'mock' }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}

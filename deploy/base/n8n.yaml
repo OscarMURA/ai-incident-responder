@@ -1,0 +1,70 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: n8n-data, namespace: ops}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: n8n, namespace: ops}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: n8n}}
+  template:
+    metadata: {labels: {app: n8n}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000}
+      initContainers:
+        - name: import-workflow
+          image: n8nio/n8n:2.50.14
+          command: [sh, -c, "n8n import:workflow --input=/wf/workflow.json && n8n publish:workflow --id=incidentFlow01"]
+          envFrom: [{secretRef: {name: n8n-secrets}}]
+          volumeMounts:
+            - {name: data, mountPath: /home/node/.n8n}
+            - {name: workflow, mountPath: /wf}
+            - {name: tmp, mountPath: /tmp}
+            - {name: cache, mountPath: /home/node/.cache}
+          resources: {limits: {memory: 1Gi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+      containers:
+        - name: n8n
+          image: n8nio/n8n:2.50.14
+          ports: [{containerPort: 5678}]
+          envFrom: [{secretRef: {name: n8n-secrets}}]
+          env:
+            - {name: WEBHOOK_URL, value: "http://localhost:5678/"}
+            - {name: N8N_SECURE_COOKIE, value: "false"}
+            - {name: N8N_DIAGNOSTICS_ENABLED, value: "false"}
+            - {name: N8N_VERSION_NOTIFICATIONS_ENABLED, value: "false"}
+            # El flujo lee AGENT_TOKEN con $env.
+            - {name: N8N_BLOCK_ENV_ACCESS_IN_NODE, value: "false"}
+            - {name: NODE_OPTIONS, value: "--max-old-space-size=768"}
+          volumeMounts:
+            - {name: data, mountPath: /home/node/.n8n}
+            - {name: tmp, mountPath: /tmp}
+            - {name: cache, mountPath: /home/node/.cache}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          readinessProbe:
+            httpGet: {path: /healthz/readiness, port: 5678}
+            initialDelaySeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 384Mi}
+            limits: {memory: 1Gi}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: cache, emptyDir: {}}
+        - name: data
+          persistentVolumeClaim: {claimName: n8n-data}
+        - name: workflow
+          configMap: {name: n8n-workflow}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: n8n, namespace: ops}
+spec:
+  selector: {app: n8n}
+  ports: [{port: 5678}]

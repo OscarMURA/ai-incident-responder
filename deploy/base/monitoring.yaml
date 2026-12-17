@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: prometheus-config, namespace: ops}
+data:
+  prometheus.yml: |
+    global: {scrape_interval: 5s, scrape_timeout: 3s, evaluation_interval: 5s}
+    alerting:
+      alertmanagers:
+        - static_configs: [{targets: ["alertmanager:9093"]}]
+    rule_files: [/etc/prometheus/rules.yml]
+    scrape_configs:
+      - job_name: demo-api
+        static_configs: [{targets: ["demo-api.demo.svc:8000"]}]
+        metrics_path: /metrics/
+  rules.yml: |
+    groups:
+      - name: demo-api
+        rules:
+          - alert: DemoApiDown
+            expr: up{job="demo-api"} == 0
+            for: 20s
+            labels: {severity: critical}
+            annotations: {summary: "demo-api dejó de responder"}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: prometheus, namespace: ops}
+spec:
+  selector: {matchLabels: {app: prometheus}}
+  template:
+    metadata: {labels: {app: prometheus}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534}
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.17.0
+          args: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=2d]
+          ports: [{containerPort: 9090}]
+          volumeMounts: [{name: config, mountPath: /etc/prometheus}, {name: data, mountPath: /prometheus}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+      volumes: [{name: config, configMap: {name: prometheus-config}}, {name: data, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: prometheus, namespace: ops}
+spec:
+  selector: {app: prometheus}
+  ports: [{port: 9090}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: alertmanager-config, namespace: ops}
+data:
+  alertmanager.yml: |
+    route:
+      receiver: n8n
+      group_by: [alertname]
+      group_wait: 5s
+      group_interval: 10s
+      repeat_interval: 15m
+    receivers:
+      - name: n8n
+        webhook_configs:
+          - url: http://n8n.ops.svc:5678/webhook/alertmanager
+            send_resolved: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: alertmanager, namespace: ops}
+spec:
+  selector: {matchLabels: {app: alertmanager}}
+  template:
+    metadata: {labels: {app: alertmanager}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534}
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.35.1
+          args: [--config.file=/etc/alertmanager/alertmanager.yml, --storage.path=/alertmanager, "--cluster.listen-address="]
+          ports: [{containerPort: 9093}]
+          volumeMounts: [{name: config, mountPath: /etc/alertmanager}, {name: data, mountPath: /alertmanager}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 96Mi}}
+      volumes: [{name: config, configMap: {name: alertmanager-config}}, {name: data, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: alertmanager, namespace: ops}
+spec:
+  selector: {app: alertmanager}
+  ports: [{port: 9093}]

@@ -1,0 +1,3 @@
+[tool.pytest.ini_options]
+pythonpath = ["app", "agent"]
+testpaths = ["app/tests", "agent/tests"]

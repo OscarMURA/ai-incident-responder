@@ -1,0 +1,58 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: grafana-provisioning, namespace: ops}
+data:
+  datasource.yml: |
+    apiVersion: 1
+    datasources:
+      - {name: Prometheus, type: prometheus, uid: prom, url: "http://prometheus:9090", isDefault: true}
+  dashboards.yml: |
+    apiVersion: 1
+    providers:
+      - {name: demo, type: file, options: {path: /var/lib/dashboards}}
+  demo.json: |
+    {"uid": "demo-api", "title": "demo-api", "schemaVersion": 39, "refresh": "5s",
+     "time": {"from": "now-15m", "to": "now"},
+     "panels": [
+      {"id": 1, "type": "timeseries", "title": "Disponibilidad (up)", "gridPos": {"x":0,"y":0,"w":24,"h":8},
+       "datasource": {"type":"prometheus","uid":"prom"}, "targets": [{"refId":"A","expr":"up{job=\"demo-api\"}"}]},
+      {"id": 2, "type": "timeseries", "title": "Memoria del proceso", "gridPos": {"x":0,"y":8,"w":24,"h":8},
+       "datasource": {"type":"prometheus","uid":"prom"}, "fieldConfig": {"defaults":{"unit":"bytes"},"overrides":[]},
+       "targets": [{"refId":"A","expr":"process_resident_memory_bytes{job=\"demo-api\"}"}]}
+     ]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: grafana, namespace: ops}
+spec:
+  selector: {matchLabels: {app: grafana}}
+  template:
+    metadata: {labels: {app: grafana}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 472, fsGroup: 472}
+      containers:
+        - name: grafana
+          image: grafana/grafana:13.4.0
+          ports: [{containerPort: 3000}]
+          envFrom: [{secretRef: {name: grafana-secrets}}]
+          env:
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+          volumeMounts:
+            - {name: prov, mountPath: /etc/grafana/provisioning/datasources/datasource.yml, subPath: datasource.yml}
+            - {name: prov, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yml, subPath: dashboards.yml}
+            - {name: prov, mountPath: /var/lib/dashboards/demo.json, subPath: demo.json}
+            - {name: data, mountPath: /var/lib/grafana}
+            - {name: tmp, mountPath: /tmp}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 25m, memory: 128Mi}, limits: {memory: 512Mi}}
+      volumes: [{name: prov, configMap: {name: grafana-provisioning}}, {name: data, emptyDir: {}}, {name: tmp, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: grafana, namespace: ops}
+spec:
+  selector: {app: grafana}
+  ports: [{port: 3000}]

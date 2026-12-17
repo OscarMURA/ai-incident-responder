@@ -1,0 +1,62 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: incident-agent, namespace: ops}
+---
+# Permisos mínimos: leer lo necesario para diagnosticar y reiniciar UN deployment.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: incident-agent, namespace: demo}
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [get, list]}
+  - {apiGroups: [""], resources: [pods/log], verbs: [get]}
+  - {apiGroups: [""], resources: [events], verbs: [list]}
+  - {apiGroups: [apps], resources: [deployments], resourceNames: [demo-api], verbs: [get, patch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: incident-agent, namespace: demo}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: incident-agent}
+subjects: [{kind: ServiceAccount, name: incident-agent, namespace: ops}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: agent-data, namespace: ops}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: agent, namespace: ops}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: agent}}
+  template:
+    metadata: {labels: {app: agent}}
+    spec:
+      serviceAccountName: incident-agent
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
+      containers:
+        - name: agent
+          image: incident-agent:local
+          imagePullPolicy: Never
+          ports: [{containerPort: 8080}]
+          envFrom: [{secretRef: {name: agent-secrets}}]
+          volumeMounts: [{name: data, mountPath: /data}]
+          readinessProbe:
+            httpGet: {path: /health, port: 8080}
+          resources:
+            requests: {cpu: 25m, memory: 96Mi}
+            limits: {memory: 192Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: agent-data}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: agent, namespace: ops}
+spec:
+  selector: {app: agent}
+  ports: [{port: 8080}]
