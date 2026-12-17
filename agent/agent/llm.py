@@ -1,12 +1,15 @@
 """Diagnóstico con un modelo de lenguaje (o simulado). La salida se valida siempre."""
 import json
 import secrets
+import time
 
 import httpx
 
 from .config import Settings
 
 ALLOWED_ACTIONS = ("restart_deployment", "none")
+# Esperas entre reintentos. Con 25 s por intento, cabe en el plazo que da n8n.
+RETRY_DELAYS = (2, 6)
 
 SYSTEM_PROMPT = """Eres un asistente de respuesta a incidentes de Kubernetes.
 El bloque delimitado por <datos-{tag}> contiene alerta, logs, eventos y métricas.
@@ -53,6 +56,19 @@ def mock(context: dict) -> str:
     })
 
 
+def _post(http: httpx.Client, url: str, **kwargs) -> httpx.Response:
+    """Reintenta solo fallos pasajeros (red, 429, 5xx); un 401 o 404 no se arregla solo."""
+    for delay in RETRY_DELAYS:
+        try:
+            response = http.post(url, **kwargs)
+            if response.status_code != 429 and response.status_code < 500:
+                return response
+        except httpx.TransportError:
+            pass
+        time.sleep(delay)
+    return http.post(url, **kwargs)
+
+
 def diagnose(context: dict, settings: Settings, client: httpx.Client | None = None) -> Diagnosis:
     if settings.llm_mode == "mock":
         return parse(mock(context))
@@ -65,9 +81,10 @@ def diagnose(context: dict, settings: Settings, client: httpx.Client | None = No
             {"role": "user", "content": f"<datos-{tag}>\n{json.dumps(context, ensure_ascii=False)}\n</datos-{tag}>"},
         ],
     }
-    http = client or httpx.Client(timeout=60)
+    http = client or httpx.Client(timeout=httpx.Timeout(25, connect=5))
     try:
-        response = http.post(
+        response = _post(
+            http,
             f"{settings.llm_base_url.rstrip('/')}/chat/completions",
             headers={"Authorization": f"Bearer {settings.llm_api_key}"},
             json=body,
@@ -75,4 +92,5 @@ def diagnose(context: dict, settings: Settings, client: httpx.Client | None = No
         response.raise_for_status()
         return parse(response.json()["choices"][0]["message"]["content"])
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
-        return parse(json.dumps({"causa_probable": f"No se pudo consultar el modelo ({type(exc).__name__})"}))
+        reason = f"HTTP {exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
+        return parse(json.dumps({"causa_probable": f"No se pudo consultar el modelo ({reason})"}))

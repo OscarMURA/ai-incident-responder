@@ -45,7 +45,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.body) }}",
         "options": {
-          "timeout": 90000
+          "timeout": 120000
         }
       }
     },

@@ -40,9 +40,13 @@ flowchart LR
 
 ## Estado
 
-Probado en local (ARM64): la demo completa, varias veces seguidas, y el rechazo.
+Probado en local (ARM64): la demo completa, varias veces seguidas, el rechazo y el diagnóstico con
+un modelo real (`deepseek-v4.1-flash` por la API de DigitalOcean, servicio de pago por uso).
 **Pendiente de probar en la VM de Oracle:** Terraform `apply`, `cloud-init`, `deploy.sh ssh`,
-`tunnel.sh ssh`, el workflow `deploy` y el modo con un modelo real contra un proveedor.
+`tunnel.sh ssh` y el workflow `deploy`.
+
+El botón del formulario no funciona en algunos navegadores integrados que bloquean peticiones a
+`localhost` desde páginas aisladas; usa un navegador normal.
 
 ## Correr en local
 
@@ -79,6 +83,9 @@ Abre el enlace "Aprobar o rechazar", elige y envía. Después:
 scripts/status.sh local --audit
 ```
 
+Si llega una caída nueva mientras había un incidente sin decidir, el viejo queda `superseded`
+y ya no se puede aprobar.
+
 Prueba automática de punta a punta, dos veces seguidas (aprueba sola, solo para pruebas):
 
 ```bash
@@ -93,7 +100,8 @@ crear la cuenta de propietario de n8n para ver el flujo.
 
 En `.env` pon `LLM_MODE=openai`, `LLM_BASE_URL`, `LLM_MODEL` y `LLM_API_KEY` de cualquier
 proveedor con API compatible con `/chat/completions` (hay proveedores con capa gratuita), y
-vuelve a ejecutar `scripts/deploy.sh`.
+vuelve a ejecutar `scripts/deploy.sh`. Una variable puesta en la terminal tiene prioridad sobre
+`.env`; por ejemplo `LLM_MODE=mock scripts/deploy.sh` vuelve al modo simulado.
 
 ## Desplegar en Oracle Cloud (Always Free)
 
@@ -187,6 +195,9 @@ scripts/destroy.sh cloud
 ## Limitaciones
 
 - Un solo tipo de falla y una sola acción.
+- Si apruebas un formulario viejo (ya decidido o reemplazado por una caída nueva) no se ejecuta
+  nada, pero n8n igual muestra "respuesta registrada". La verdad está en `scripts/status.sh`;
+  la bitácora lo anota como `decision_ignorada`.
 - La falla es inyectada a propósito.
 - El nombre de quien aprueba es declarado, no autenticado: quien tenga acceso al túnel puede
   aprobar.

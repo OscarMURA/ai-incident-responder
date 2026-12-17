@@ -34,7 +34,15 @@ class Store:
                 "SELECT id FROM incidents WHERE fingerprint=? AND status IN ('diagnosing','pending','executing')",
                 (fingerprint,)).fetchone()
             if row:
-                return self._get(row[0]), True
+                current = self._get(row[0])
+                # Misma caída (mismo inicio) o algo en curso: es un duplicado.
+                if current["status"] != "pending" or current["alert"].get("startsAt") == alert.get("startsAt"):
+                    return current, True
+                # Es una caída nueva: el pendiente quedó obsoleto y ya no se puede aprobar.
+                current["status"] = "superseded"
+                self.db.execute("UPDATE incidents SET status=?, data=? WHERE id=?",
+                                ("superseded", json.dumps(current, ensure_ascii=False), current["id"]))
+                self._log(current["id"], "reemplazado", {"inicio_nueva_alerta": alert.get("startsAt")})
             incident = {"id": uuid.uuid4().hex[:12], "created_at": now(), "status": "diagnosing", "alert": alert}
             self.db.execute("INSERT INTO incidents VALUES(?,?,?,?)",
                             (incident["id"], fingerprint, "diagnosing", json.dumps(incident)))

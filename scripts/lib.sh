@@ -1,7 +1,16 @@
 # Funciones comunes. Destino: local (k3s en Docker), ssh (VM) o vm (dentro de la VM).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [ -f "$ROOT/.env" ]; then set -a; . "$ROOT/.env"; set +a; fi
+# .env solo completa lo que no venga ya del entorno: `LLM_MODE=mock scripts/deploy.sh` manda.
+if [ -f "$ROOT/.env" ]; then
+  while IFS='=' read -r name value || [ -n "$name" ]; do
+    [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if [ -z "${!name:-}" ]; then
+      value="${value%$'\r'}"; value="${value#[\"\']}"; value="${value%[\"\']}"
+      export "$name=$value"
+    fi
+  done < "$ROOT/.env"
+fi
 TARGET="${1:-${TARGET:-local}}"
 CLUSTER_NAME="${CLUSTER_NAME:-k3s-incident}"
 

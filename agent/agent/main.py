@@ -43,9 +43,10 @@ def gather(cluster) -> dict:
 def summary(incident: dict) -> str:
     d = incident["diagnosis"]
     evidence = " | ".join(d["evidencia"]) or "sin evidencia"
+    warning = " SIN ACCIÓN PROPUESTA: aprobar no ejecutará nada." if d["accion"] == "none" else ""
     # Se muestra en un formulario web: el texto derivado de logs va escapado.
     return html.escape(f"Incidente {incident['id']}. Causa probable: {d['causa_probable']}. "
-            f"Acción propuesta: {d['accion']} (confianza {d['confianza']}). Evidencia: {evidence}", quote=False)
+            f"Acción propuesta: {d['accion']} (confianza {d['confianza']}). Evidencia: {evidence}{warning}", quote=False)
 
 
 def create_app(settings: Settings | None = None, cluster=None) -> FastAPI:
@@ -105,6 +106,7 @@ def create_app(settings: Settings | None = None, cluster=None) -> FastAPI:
         action = incident.get("diagnosis", {}).get("accion", "none")
         if not store.update(incident_id, "decision", body.model_dump(), expected="pending",
                             status="executing" if approved else "rejected", approver=body.approver):
+            store.update(incident_id, "decision_ignorada", body.model_dump())
             raise HTTPException(409, "el incidente ya no admite decisiones")
         if not approved:
             return store.get(incident_id)
